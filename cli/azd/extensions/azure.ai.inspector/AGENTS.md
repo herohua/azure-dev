@@ -72,6 +72,11 @@ The embedded SPA in `internal/inspector/assets/` is a built artifact (Vite outpu
 It is checked in as-is. When the SPA source is updated, replace the contents of
 `internal/inspector/assets/`.
 
+For local SPA development, `AZD_AI_INSPECTOR_ASSETS_DIR` can point the Inspector
+at an external Vite output directory containing `index.html`. Embedded assets
+remain the default. Keep the external-assets path validation and live
+rebuild/refresh behavior covered by tests when changing asset serving.
+
 ## Release preparation
 
 A new extension release ships in two PRs:

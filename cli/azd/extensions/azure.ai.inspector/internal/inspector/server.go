@@ -79,10 +79,15 @@ func (s *Server) URL() string {
 // Start serves until ctx is cancelled. If ready is non-nil, it is closed
 // once the listener is bound.
 func (s *Server) Start(ctx context.Context, ready chan<- struct{}) error {
+	assets, err := Assets()
+	if err != nil {
+		return fmt.Errorf("failed to initialize inspector assets: %w", err)
+	}
+
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/agentdev/ws/rpc", s.handleWS)
-	mux.Handle("/", assetsHandler(Assets(), s.cfg.Port))
+	mux.Handle("/", assetsHandler(assets, s.cfg.Port))
 
 	addr := fmt.Sprintf("127.0.0.1:%d", s.cfg.Port)
 	s.httpSrv = &http.Server{
@@ -121,16 +126,15 @@ func (s *Server) Start(ctx context.Context, ready chan<- struct{}) error {
 	}
 }
 
-// assetsHandler serves embedded SPA assets, falling back to index.html
+// assetsHandler serves SPA assets, falling back to index.html
 // for unknown paths so client-side routes resolve.
 func assetsHandler(fsys fs.FS, inspectorPort int) http.Handler {
 	fileServer := http.FileServer(http.FS(fsys))
 
-	indexBytes, indexErr := fs.ReadFile(fsys, "index.html")
-
 	serveIndex := func(w http.ResponseWriter) {
-		if indexErr != nil {
-			http.Error(w, "index.html missing from embedded assets: "+indexErr.Error(), http.StatusInternalServerError)
+		indexBytes, err := fs.ReadFile(fsys, "index.html")
+		if err != nil {
+			http.Error(w, "index.html missing from inspector assets: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -153,7 +157,7 @@ func assetsHandler(fsys fs.FS, inspectorPort int) http.Handler {
 				serveIndex(w)
 				return
 			}
-			http.Error(w, "failed to inspect embedded asset: "+err.Error(), http.StatusInternalServerError)
+			http.Error(w, "failed to inspect asset: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 

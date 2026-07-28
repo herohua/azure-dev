@@ -63,6 +63,27 @@ azd ext install microsoft.azd.extensions
 > azd ext source add -n azd -t url -l "https://aka.ms/azd/extensions/registry"
 > ```
 
+### Developing the SPA with External Assets
+
+The Inspector serves its embedded SPA by default. For local SPA development, set
+`AZD_AI_INSPECTOR_ASSETS_DIR` to a built Vite output directory before launching
+the Inspector:
+
+```powershell
+$env:AZD_AI_INSPECTOR_ASSETS_DIR = "C:\path\to\webview-ui\dist\azd"
+azd ai inspector launch
+Remove-Item Env:AZD_AI_INSPECTOR_ASSETS_DIR
+```
+
+The directory must contain a readable `index.html`; otherwise the Inspector
+fails at startup with the invalid path. The override applies only to the
+Inspector process that inherits the environment variable and does not modify
+the embedded assets.
+
+The external directory remains live while the Inspector runs. Rebuild the SPA
+into the same directory and refresh the browser to load the new bundle without
+rebuilding the Go executable.
+
 ### Building and Installing Locally
 
 1. **Navigate to the extension directory**:
