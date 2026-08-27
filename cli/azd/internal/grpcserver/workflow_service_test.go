@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -115,9 +116,49 @@ func Test_WorkflowService_Run_Success(t *testing.T) {
 	})
 }
 
+func TestWorkflowService_Run_PreservesTraceContext(t *testing.T) {
+	t.Parallel()
+
+	traceID, err := trace.TraceIDFromHex("4bf92f3577b34da6a3ce929d0e0e4736")
+	require.NoError(t, err)
+	spanID, err := trace.SpanIDFromHex("00f067aa0ba902b7")
+	require.NoError(t, err)
+	ctx := trace.ContextWithSpanContext(t.Context(), trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID:    traceID,
+		SpanID:     spanID,
+		TraceFlags: trace.FlagsSampled,
+	}))
+
+	commandRunner := &traceCapturingWorkflowRunner{}
+	runner := workflow.NewRunner(commandRunner, mocks.NewMockContext(t.Context()).Console)
+	service := NewWorkflowService(runner)
+	_, err = service.Run(ctx, &azdext.RunWorkflowRequest{
+		Workflow: &azdext.Workflow{
+			Name: "launch-agent-inspector",
+			Steps: []*azdext.WorkflowStep{
+				{Command: &azdext.WorkflowCommand{Args: []string{
+					"ai", "inspector", "launch", "--silent",
+				}}},
+			},
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, traceID, commandRunner.spanContext.TraceID())
+	require.Equal(t, spanID, commandRunner.spanContext.SpanID())
+}
+
 // Updated TestWorkflowRunner using testify/mock.
 type TestWorkflowRunner struct {
 	mock.Mock
+}
+
+type traceCapturingWorkflowRunner struct {
+	spanContext trace.SpanContext
+}
+
+func (r *traceCapturingWorkflowRunner) ExecuteContext(ctx context.Context, _ []string) error {
+	r.spanContext = trace.SpanContextFromContext(ctx)
+	return nil
 }
 
 // ExecuteContext implements workflow.AzdCommandRunner using testify/mock.

@@ -26,6 +26,7 @@ import (
 	"azureaiagent/internal/pkg/agents/agent_yaml"
 
 	"github.com/azure/azure-dev/cli/azd/pkg/azdext"
+	"go.opentelemetry.io/otel/trace"
 	goyaml "go.yaml.in/yaml/v3"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -352,6 +353,35 @@ func TestLaunchInspectorUsesWorkflowCommand(t *testing.T) {
 				t.Fatalf("workflow args = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLaunchInspectorPreservesTraceContext(t *testing.T) {
+	t.Parallel()
+
+	traceID, err := trace.TraceIDFromHex("4bf92f3577b34da6a3ce929d0e0e4736")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spanID, err := trace.SpanIDFromHex("00f067aa0ba902b7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := trace.ContextWithSpanContext(t.Context(), trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID:    traceID,
+		SpanID:     spanID,
+		TraceFlags: trace.FlagsSampled,
+	}))
+
+	workflow := &recordingWorkflowClient{}
+	if err := launchInspector(ctx, workflow, 8088, 0); err != nil {
+		t.Fatalf("launchInspector returned error: %v", err)
+	}
+
+	got := trace.SpanContextFromContext(workflow.ctx)
+	if got.TraceID() != traceID || got.SpanID() != spanID {
+		t.Fatalf("workflow trace context = %s/%s, want %s/%s",
+			got.TraceID(), got.SpanID(), traceID, spanID)
 	}
 }
 
@@ -910,6 +940,7 @@ func TestNoInspectorSkipsWorkflowLaunch(t *testing.T) {
 
 type recordingWorkflowClient struct {
 	request *azdext.RunWorkflowRequest
+	ctx     context.Context
 	err     error
 	called  chan struct{}
 }
@@ -937,10 +968,11 @@ func (b *lockedBuffer) String() string {
 }
 
 func (c *recordingWorkflowClient) Run(
-	_ context.Context,
+	ctx context.Context,
 	request *azdext.RunWorkflowRequest,
 	_ ...grpc.CallOption,
 ) (*azdext.EmptyResponse, error) {
+	c.ctx = ctx
 	c.request = request
 	if c.called != nil {
 		close(c.called)

@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azure/azure-dev/cli/azd/cmd/middleware"
 	"github.com/azure/azure-dev/cli/azd/internal"
@@ -225,6 +226,35 @@ func Test_workflowCmdAdapter_ContextPropagation(t *testing.T) {
 		// Both contexts should be marked as child actions
 		require.True(t, middleware.IsChildAction(receivedContexts[1]),
 			"Second context should also be marked as child action")
+	})
+
+	t.Run("SubcommandPreservesTraceContext", func(t *testing.T) {
+		traceID, err := trace.TraceIDFromHex("4bf92f3577b34da6a3ce929d0e0e4736")
+		require.NoError(t, err)
+		spanID, err := trace.SpanIDFromHex("00f067aa0ba902b7")
+		require.NoError(t, err)
+		ctx := trace.ContextWithSpanContext(t.Context(), trace.NewSpanContext(trace.SpanContextConfig{
+			TraceID:    traceID,
+			SpanID:     spanID,
+			TraceFlags: trace.FlagsSampled,
+		}))
+
+		var received trace.SpanContext
+		adapter := &workflowCmdAdapter{newCommand: func() *cobra.Command {
+			rootCmd := &cobra.Command{Use: "root"}
+			rootCmd.AddCommand(&cobra.Command{
+				Use: "inspector",
+				RunE: func(cmd *cobra.Command, _ []string) error {
+					received = trace.SpanContextFromContext(cmd.Context())
+					return nil
+				},
+			})
+			return rootCmd
+		}}
+
+		require.NoError(t, adapter.ExecuteContext(ctx, []string{"inspector"}))
+		require.Equal(t, traceID, received.TraceID())
+		require.Equal(t, spanID, received.SpanID())
 	})
 
 	t.Run("NestedSubcommandReceivesChildActionContext", func(t *testing.T) {
